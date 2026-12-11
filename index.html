@@ -116,7 +116,7 @@
         </div>
       </div>
 
-      <!-- Results Count & Pin Status Bar -->
+      <!-- Results Count & Unhide All Bar -->
       <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-xs shrink-0">
         <div>
           <span class="font-semibold text-slate-900" id="matchCountText">4,917</span>
@@ -124,7 +124,10 @@
           <span class="text-slate-400 mx-1">·</span>
           <span class="text-emerald-700 font-medium" id="geocodedCountText">4,917 pinned</span>
         </div>
-        <span class="text-[11px] font-medium text-slate-500 bg-slate-200/70 px-2 py-0.5 rounded-full">0 Geocoding API calls</span>
+        <button id="unhideAllBtn" type="button" disabled
+          class="px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-200 bg-white text-slate-400 disabled:opacity-60 disabled:cursor-not-allowed transition">
+          Unhide All (0)
+        </button>
       </div>
 
       <!-- Restaurant Cards List -->
@@ -186,12 +189,53 @@
         };
       });
 
+      function createDefaultGroups() {
+        const idxOf = (name) => PROGRAMS.findIndex(p => p.name === name);
+        const g1 = new Set();
+        const inkind = idxOf('InKind');
+        if (inkind !== -1) g1.add(inkind);
+
+        const g2 = new Set();
+        ['OpenTable', 'DoorDash In-Store Rewards', 'Rakuten', 'Bilt'].forEach(n => {
+          const i = idxOf(n);
+          if (i !== -1) g2.add(i);
+        });
+
+        return [
+          { id: 1, op: 'ALL', progs: g1 },
+          { id: 2, op: 'ANY', progs: g2 },
+        ];
+      }
+
+      const LS_HIDDEN = 'bay_area_dining_hidden_v1';
+
+      function safeGetLS(k) {
+        try { return window.localStorage.getItem(k); } catch (_) { return null; }
+      }
+      function safeSetLS(k, v) {
+        try { window.localStorage.setItem(k, v); } catch (_) {}
+      }
+      function safeRemoveLS(k) {
+        try { window.localStorage.removeItem(k); } catch (_) {}
+      }
+      function loadHiddenIds() {
+        try {
+          const raw = safeGetLS(LS_HIDDEN);
+          if (!raw) return new Set();
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? new Set(parsed.map(Number).filter(n => !Number.isNaN(n))) : new Set();
+        } catch (_) {
+          return new Set();
+        }
+      }
+
       // Compound Filter State
-      let nextGroupId = 2;
+      let nextGroupId = 3;
       const state = {
         mode: 'LOADING', // 'LOADING' | 'GMAPS' | 'FALLBACK'
-        groups: [{ id: 1, op: 'ALL', progs: new Set() }],
-        groupJoinOp: 'AND', // 'AND' | 'OR'
+        groups: createDefaultGroups(),
+        groupJoinOp: 'OR', // 'AND' | 'OR'
+        hiddenIds: loadHiddenIds(),
         cityIdx: 'ALL',
         search: '',
         sortBy: 'programs_desc',
@@ -232,6 +276,7 @@
         addGroupBtn: document.getElementById('addGroupBtn'),
         matchCountText: document.getElementById('matchCountText'),
         geocodedCountText: document.getElementById('geocodedCountText'),
+        unhideAllBtn: document.getElementById('unhideAllBtn'),
         restaurantList: document.getElementById('restaurantList'),
         sidebarPanel: document.getElementById('sidebarPanel'),
         mapPanel: document.getElementById('mapPanel'),
@@ -291,8 +336,9 @@
             <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">
               ${progs.map(p => `<span style="display:inline-flex;align-items:center;gap:4px;background:#f1f5f9;color:#1e293b;padding:2px 7px;border-radius:6px;font-size:11px;font-weight:500;"><span style="width:6px;height:6px;border-radius:999px;background:${p.color};"></span>${escapeHtml(p.name)}</span>`).join('')}
             </div>
-            <div style="margin-top:10px;padding-top:8px;border-top:1px solid #e2e8f0;">
+            <div style="margin-top:10px;padding-top:8px;border-top:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:8px;">
               <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:600;color:#2563eb;text-decoration:none;">Open in Google Maps &rarr;</a>
+              <button type="button" data-hide-id="${r.id}" style="font-size:11px;font-weight:600;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;padding:3px 8px;border-radius:6px;cursor:pointer;">Hide</button>
             </div>
           </div>
         `;
@@ -367,6 +413,23 @@
 
           const right = document.createElement('div');
           right.className = 'flex items-center gap-1.5';
+
+          const allSelected = group.progs.size === PROGRAMS.length;
+          const selectAllBtn = document.createElement('button');
+          selectAllBtn.type = 'button';
+          selectAllBtn.textContent = allSelected ? 'Clear' : 'Select All';
+          selectAllBtn.className = 'px-1.5 py-0.5 rounded text-[10px] font-semibold text-blue-600 hover:text-blue-800 hover:bg-blue-50 transition';
+          selectAllBtn.addEventListener('click', () => {
+            if (group.progs.size === PROGRAMS.length) {
+              group.progs.clear();
+            } else {
+              for (let i = 0; i < PROGRAMS.length; i++) group.progs.add(i);
+            }
+            state.renderLimit = 60;
+            renderFilterGroups();
+            applyFilters();
+          });
+          right.appendChild(selectAllBtn);
 
           const opWrap = document.createElement('div');
           opWrap.className = 'inline-flex items-center bg-slate-200/80 p-0.5 rounded-md text-[10px] font-semibold';
@@ -475,6 +538,7 @@
         const out = [];
         for (let i = 0; i < RESTAURANTS.length; i++) {
           const r = RESTAURANTS[i];
+          if (state.hiddenIds.has(r.id)) continue;
           if (cityFilter !== null && r.cityIdx !== cityFilter) continue;
 
           if (hasProgFilter) {
@@ -521,6 +585,29 @@
         const total = state.filtered.length;
         el.matchCountText.textContent = total.toLocaleString();
         el.geocodedCountText.textContent = `${total.toLocaleString()} pinned`;
+
+        const hiddenCount = state.hiddenIds.size;
+        el.unhideAllBtn.textContent = `Unhide All (${hiddenCount.toLocaleString()})`;
+        el.unhideAllBtn.disabled = hiddenCount === 0;
+        if (hiddenCount > 0) {
+          el.unhideAllBtn.className = 'px-2.5 py-1 rounded-md text-[11px] font-semibold border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 transition cursor-pointer';
+        } else {
+          el.unhideAllBtn.className = 'px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-200 bg-white text-slate-400 disabled:opacity-60 disabled:cursor-not-allowed transition';
+        }
+      }
+
+      function hideRestaurant(id) {
+        const r = RESTAURANTS[id];
+        if (!r || state.hiddenIds.has(id)) return;
+        state.hiddenIds.add(id);
+        safeSetLS(LS_HIDDEN, JSON.stringify(Array.from(state.hiddenIds)));
+        if (state.selectedId === id) {
+          state.selectedId = null;
+          if (gInfoWindow) gInfoWindow.close();
+          if (lMap) lMap.closePopup();
+        }
+        applyFilters();
+        showToast(`Hid "${r.name}"`);
       }
 
       // Render Sidebar List
@@ -552,7 +639,10 @@
                 <h3 class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(r.name)}</h3>
                 <p class="text-xs text-slate-500 mt-0.5 truncate">${escapeHtml(r.location)}</p>
               </div>
-              <span class="shrink-0 text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Pinned</span>
+              <button type="button" data-card-hide-id="${r.id}" title="Hide this restaurant"
+                class="shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-md border border-slate-200 bg-white text-slate-500 hover:text-red-700 hover:bg-red-50 hover:border-red-200 transition">
+                Hide
+              </button>
             </div>
             <div class="flex flex-wrap gap-1 mt-2">
               ${progs.map(p => `
@@ -563,6 +653,13 @@
               `).join('')}
             </div>
           `;
+          const hideBtn = card.querySelector('[data-card-hide-id]');
+          if (hideBtn) {
+            hideBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              hideRestaurant(r.id);
+            });
+          }
           card.addEventListener('click', () => handleSelectRestaurant(r));
           frag.appendChild(card);
         });
@@ -918,6 +1015,23 @@
       });
 
       el.retryGmapsBtn.addEventListener('click', () => loadGoogleMapsScript());
+
+      el.unhideAllBtn.addEventListener('click', () => {
+        const count = state.hiddenIds.size;
+        if (count === 0) return;
+        state.hiddenIds.clear();
+        safeRemoveLS(LS_HIDDEN);
+        applyFilters();
+        showToast(`Restored ${count.toLocaleString()} hidden restaurant${count === 1 ? '' : 's'}.`);
+      });
+
+      document.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-hide-id]');
+        if (btn) {
+          const id = Number(btn.getAttribute('data-hide-id'));
+          if (!Number.isNaN(id)) hideRestaurant(id);
+        }
+      });
 
       // Initialize UI & boot directly into Google Maps Mode
       renderFilterGroups();
