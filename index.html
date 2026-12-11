@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Bay Area Dining Rewards — Interactive Map</title>
+  <title>Food</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -26,9 +26,9 @@
   <!-- Top Header -->
   <header class="bg-white border-b border-slate-200 px-3 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between gap-2 sm:gap-3 shrink-0 z-20">
     <div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
-      <div class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-sm shrink-0">BR</div>
+      <div class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-sm shrink-0">F</div>
       <div class="min-w-0">
-        <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">Bay Area Dining Rewards</h1>
+        <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">Food</h1>
         <p class="hidden sm:block text-xs text-slate-500 truncate" id="headerSubtitle">4,917 pre-geocoded restaurants across 49 cities · 15 reward programs</p>
       </div>
     </div>
@@ -87,6 +87,7 @@
           <div class="flex items-center gap-2">
             <select id="mobileSortSelect" class="min-h-[40px] text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-700">
               <option value="programs_desc">Most Programs</option>
+              <option value="distance_asc">Nearest</option>
               <option value="name_asc">Name A–Z</option>
               <option value="city_asc">City A–Z</option>
             </select>
@@ -130,6 +131,7 @@
               <div class="flex items-center gap-2">
                 <select id="sortSelect" class="hidden md:block text-xs border border-slate-300 rounded-lg px-2 py-1 bg-white text-slate-700">
                   <option value="programs_desc">Most Programs</option>
+                  <option value="distance_asc">Nearest</option>
                   <option value="name_asc">Name A–Z</option>
                   <option value="city_asc">City A–Z</option>
                 </select>
@@ -202,6 +204,17 @@
         <button id="retryGmapsBtn" type="button" class="text-blue-600 hover:text-blue-800 font-semibold underline underline-offset-2">Try Google Maps</button>
       </div>
 
+      <!-- Locate Me Button -->
+      <button id="locateMeBtn" type="button" title="Center map on my location & sort by nearest"
+        aria-label="Locate me"
+        class="inline-flex items-center justify-center absolute bottom-16 right-3 md:bottom-4 md:right-14 z-[440] w-10 h-10 md:w-9 md:h-9 rounded-lg bg-white/95 backdrop-blur border border-slate-200 shadow-md text-slate-700 hover:bg-slate-50 hover:text-blue-600 transition cursor-pointer">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.5" />
+          <path stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+          <circle cx="12" cy="12" r="7.5" stroke-opacity="0.35" />
+        </svg>
+      </button>
+
       <!-- Map Viewport Filter Pill -->
       <button id="mapViewportPill" type="button" aria-pressed="false"
         title="Toggle filtering the sidebar list to restaurants visible in this map view"
@@ -258,13 +271,13 @@
         if (inkind !== -1) g1.add(inkind);
 
         const g2 = new Set();
-        ['OpenTable', 'DoorDash In-Store Rewards', 'Rakuten', 'Bilt'].forEach(n => {
+        ['OpenTable'].forEach(n => {
           const i = idxOf(n);
           if (i !== -1) g2.add(i);
         });
 
         return [
-          { id: 1, op: 'ALL', progs: g1 },
+          { id: 1, op: 'ANY', progs: g1 },
           { id: 2, op: 'ANY', progs: g2 },
         ];
       }
@@ -305,6 +318,8 @@
         renderLimit: 60,
         selectedId: null,
         inMapView: false,
+        userLocation: null,
+        locating: false,
         programsExpanded: true,
         mobileTab: 'list',
         mapReady: false,
@@ -319,6 +334,10 @@
 
       // Leaflet Fallback Objects
       let lMap = null;
+      let gUserMarker = null;
+      let gUserCircle = null;
+      let lUserMarker = null;
+      let lUserCircle = null;
       let lLayerGroup = null;
       const lMarkersById = new Map();
 
@@ -355,6 +374,7 @@
         mapViewportPill: document.getElementById('mapViewportPill'),
         mapViewportPillDot: document.getElementById('mapViewportPillDot'),
         mapViewportPillText: document.getElementById('mapViewportPillText'),
+        locateMeBtn: document.getElementById('locateMeBtn'),
         unhideAllBtn: document.getElementById('unhideAllBtn'),
         restaurantList: document.getElementById('restaurantList'),
         sidebarPanel: document.getElementById('sidebarPanel'),
@@ -406,13 +426,34 @@
         return list;
       }
 
+      function haversineMiles(lat1, lng1, lat2, lng2) {
+        const R = 3958.7613;
+        const toRad = (d) => (d * Math.PI) / 180;
+        const dLat = toRad(lat2 - lat1);
+        const dLng = toRad(lng2 - lng1);
+        const a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+          Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function formatDistMi(d) {
+        if (d == null || Number.isNaN(d)) return '';
+        return d < 0.1 ? `${Math.max(1, Math.round(d * 5280)).toLocaleString()} ft` : `${d.toFixed(1)} mi`;
+      }
+
       function buildPopupHtml(r) {
         const progs = getProgramsForMask(r.mask);
         const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.name + ' ' + r.location)}`;
+        const distHtml = (state.userLocation && r.distMi != null)
+          ? `<div style="font-size:11px;font-weight:600;color:#2563eb;margin-top:3px;">${escapeHtml(formatDistMi(r.distMi))} away</div>`
+          : '';
         return `
           <div style="font-family:Inter,sans-serif;max-width:min(265px,76vw);padding:2px;">
             <div style="font-weight:700;font-size:14px;color:#0f172a;line-height:1.3;">${escapeHtml(r.name)}</div>
             <div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.4;">${escapeHtml(r.location)}</div>
+            ${distHtml}
             <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:#64748b;margin-top:9px;">Programs (${progs.length})</div>
             <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">
               ${progs.map(p => `<span style="display:inline-flex;align-items:center;gap:4px;background:#f1f5f9;color:#1e293b;padding:2px 7px;border-radius:6px;font-size:11px;font-weight:500;"><span style="width:6px;height:6px;border-radius:999px;background:${p.color};"></span>${escapeHtml(p.name)}</span>`).join('')}
@@ -651,7 +692,9 @@
           out.push(r);
         }
 
-        if (state.sortBy === 'programs_desc') {
+        if (state.sortBy === 'distance_asc' && state.userLocation) {
+          out.sort((a, b) => (a.distMi ?? 99999) - (b.distMi ?? 99999) || b.progCount - a.progCount);
+        } else if (state.sortBy === 'programs_desc') {
           out.sort((a, b) => b.progCount - a.progCount || a.name.localeCompare(b.name));
         } else if (state.sortBy === 'name_asc') {
           out.sort((a, b) => a.name.localeCompare(b.name));
@@ -775,7 +818,10 @@
           card.innerHTML = `
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
-                <h3 class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(r.name)}</h3>
+                <div class="flex items-center gap-1.5">
+                  <h3 class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(r.name)}</h3>
+                  ${(state.userLocation && r.distMi != null) ? `<span class="shrink-0 px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[11px] font-semibold">${escapeHtml(formatDistMi(r.distMi))}</span>` : ''}
+                </div>
                 <p class="text-xs text-slate-500 mt-0.5 truncate">${escapeHtml(r.location)}</p>
               </div>
               <button type="button" data-card-hide-id="${r.id}" title="Hide this restaurant"
@@ -1004,9 +1050,149 @@
         }
       }
 
+      function syncUserLocationMarker() {
+        if (!state.userLocation) return;
+        const { lat, lng, accuracy } = state.userLocation;
+        const rad = Math.min(Math.max(accuracy || 80, 40), 500);
+
+        if (state.mode === 'GMAPS' && gMap && window.google && window.google.maps) {
+          if (!gUserCircle) {
+            gUserCircle = new google.maps.Circle({
+              map: gMap,
+              center: { lat, lng },
+              radius: rad,
+              fillColor: '#3B82F6',
+              fillOpacity: 0.14,
+              strokeColor: '#3B82F6',
+              strokeOpacity: 0.35,
+              strokeWeight: 1,
+              clickable: false,
+              zIndex: 9998,
+            });
+          } else {
+            gUserCircle.setMap(gMap);
+            gUserCircle.setCenter({ lat, lng });
+            gUserCircle.setRadius(rad);
+          }
+
+          if (!gUserMarker) {
+            gUserMarker = new google.maps.Marker({
+              map: gMap,
+              position: { lat, lng },
+              title: 'You are here',
+              zIndex: 9999,
+              icon: {
+                path: google.maps.SymbolPath.CIRCLE,
+                scale: 8,
+                fillColor: '#2563EB',
+                fillOpacity: 1,
+                strokeColor: '#FFFFFF',
+                strokeWeight: 2.5,
+              },
+            });
+          } else {
+            gUserMarker.setMap(gMap);
+            gUserMarker.setPosition({ lat, lng });
+          }
+        }
+
+        if (state.mode === 'FALLBACK' && lMap) {
+          if (!lUserCircle) {
+            lUserCircle = L.circle([lat, lng], {
+              radius: rad,
+              color: '#3B82F6',
+              weight: 1,
+              opacity: 0.35,
+              fillColor: '#3B82F6',
+              fillOpacity: 0.14,
+              interactive: false,
+            }).addTo(lMap);
+          } else {
+            lUserCircle.setLatLng([lat, lng]).setRadius(rad);
+          }
+
+          if (!lUserMarker) {
+            lUserMarker = L.circleMarker([lat, lng], {
+              radius: 8,
+              fillColor: '#2563EB',
+              color: '#FFFFFF',
+              weight: 2.5,
+              opacity: 1,
+              fillOpacity: 1,
+            }).addTo(lMap).bindPopup('<div style="font-family:Inter,sans-serif;font-weight:600;font-size:12px;">You are here</div>');
+          } else {
+            lUserMarker.setLatLng([lat, lng]);
+          }
+        }
+      }
+
+      function updateLocateBtnUI() {
+        if (state.locating) {
+          el.locateMeBtn.className = 'inline-flex items-center justify-center absolute bottom-16 right-3 md:bottom-4 md:right-14 z-[440] w-10 h-10 md:w-9 md:h-9 rounded-lg bg-blue-50 border border-blue-300 shadow-md text-blue-600 animate-pulse cursor-wait';
+        } else if (state.userLocation) {
+          el.locateMeBtn.className = 'inline-flex items-center justify-center absolute bottom-16 right-3 md:bottom-4 md:right-14 z-[440] w-10 h-10 md:w-9 md:h-9 rounded-lg bg-blue-50 border border-blue-400 shadow-md text-blue-600 hover:bg-blue-100 transition cursor-pointer';
+        } else {
+          el.locateMeBtn.className = 'inline-flex items-center justify-center absolute bottom-16 right-3 md:bottom-4 md:right-14 z-[440] w-10 h-10 md:w-9 md:h-9 rounded-lg bg-white/95 backdrop-blur border border-slate-200 shadow-md text-slate-700 hover:bg-slate-50 hover:text-blue-600 transition cursor-pointer';
+        }
+      }
+
+      function locateUser(opts = {}) {
+        if (!navigator.geolocation) {
+          showToast('Geolocation is not supported by your browser.');
+          return;
+        }
+        if (state.locating) return;
+        state.locating = true;
+        updateLocateBtnUI();
+
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            state.locating = false;
+            const lat = pos.coords.latitude;
+            const lng = pos.coords.longitude;
+            const accuracy = pos.coords.accuracy;
+            state.userLocation = { lat, lng, accuracy };
+
+            for (let i = 0; i < RESTAURANTS.length; i++) {
+              const r = RESTAURANTS[i];
+              r.distMi = haversineMiles(lat, lng, r.lat, r.lng);
+            }
+
+            syncUserLocationMarker();
+            if (state.mode === 'GMAPS' && gMap) {
+              gMap.panTo({ lat, lng });
+              gMap.setZoom(Math.max(gMap.getZoom(), 14));
+            } else if (state.mode === 'FALLBACK' && lMap) {
+              lMap.setView([lat, lng], Math.max(lMap.getZoom(), 14));
+            }
+
+            if (opts.switchSort !== false) {
+              state.sortBy = 'distance_asc';
+              el.sortSelect.value = 'distance_asc';
+              el.mobileSortSelect.value = 'distance_asc';
+            }
+            updateLocateBtnUI();
+            state.renderLimit = 60;
+            applyFilters();
+            showToast('Location found — sorted by nearest.');
+          },
+          (err) => {
+            state.locating = false;
+            updateLocateBtnUI();
+            if (err && err.code === 1) {
+              showToast('Location permission denied. Enable location access to sort by nearest.');
+            } else {
+              showToast('Could not determine your location. Please try again.');
+            }
+          },
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+        );
+      }
+
       function syncActiveMapMarkers() {
         if (state.mode === 'FALLBACK') syncFallbackMarkers();
         else if (state.mode === 'GMAPS') syncGMarkersToFiltered();
+        syncUserLocationMarker();
       }
 
       let gmapsTimeoutId = null;
@@ -1200,15 +1386,25 @@
         el.filterGroupsContainer.scrollTop = el.filterGroupsContainer.scrollHeight;
       });
 
+      el.locateMeBtn.addEventListener('click', () => locateUser({ switchSort: true }));
+
       el.sortSelect.addEventListener('change', () => {
         state.sortBy = el.sortSelect.value;
         el.mobileSortSelect.value = state.sortBy;
+        if (state.sortBy === 'distance_asc' && !state.userLocation) {
+          locateUser({ switchSort: true });
+          return;
+        }
         applyFilters();
       });
 
       el.mobileSortSelect.addEventListener('change', () => {
         state.sortBy = el.mobileSortSelect.value;
         el.sortSelect.value = state.sortBy;
+        if (state.sortBy === 'distance_asc' && !state.userLocation) {
+          locateUser({ switchSort: true });
+          return;
+        }
         applyFilters();
       });
 
