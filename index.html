@@ -163,17 +163,25 @@
       </div>
 
       <!-- Results Count & Unhide All Bar -->
-      <div class="px-3 sm:px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-xs shrink-0">
+      <div class="px-3 sm:px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-xs shrink-0 flex-wrap">
         <div>
           <span class="font-semibold text-slate-900" id="matchCountText">4,917</span>
-          <span class="text-slate-500">restaurants</span>
+          <span class="text-slate-500" id="matchCountLabel">restaurants</span>
           <span class="hidden sm:inline text-slate-400 mx-1">·</span>
           <span class="hidden sm:inline text-emerald-700 font-medium" id="geocodedCountText">4,917 pinned</span>
         </div>
-        <button id="unhideAllBtn" type="button" disabled
-          class="min-h-[34px] md:min-h-0 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-200 bg-white text-slate-400 disabled:opacity-60 disabled:cursor-not-allowed transition">
-          Unhide All (0)
-        </button>
+        <div class="flex items-center gap-1.5">
+          <button id="inMapViewBtn" type="button" aria-pressed="false"
+            title="Filter list to restaurants inside the current map area"
+            class="min-h-[34px] md:min-h-0 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 transition inline-flex items-center gap-1.5 cursor-pointer">
+            <span id="inMapViewDot" class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+            <span>In Map View</span>
+          </button>
+          <button id="unhideAllBtn" type="button" disabled
+            class="min-h-[34px] md:min-h-0 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-200 bg-white text-slate-400 disabled:opacity-60 disabled:cursor-not-allowed transition">
+            Unhide All (0)
+          </button>
+        </div>
       </div>
 
       <!-- Restaurant Cards List -->
@@ -193,6 +201,14 @@
         <span id="fallbackNoticeText"><strong>Fallback Map:</strong> Showing all pre-geocoded pins via Leaflet.</span>
         <button id="retryGmapsBtn" type="button" class="text-blue-600 hover:text-blue-800 font-semibold underline underline-offset-2">Try Google Maps</button>
       </div>
+
+      <!-- Map Viewport Filter Pill -->
+      <button id="mapViewportPill" type="button" aria-pressed="false"
+        title="Toggle filtering the sidebar list to restaurants visible in this map view"
+        class="inline-flex items-center gap-1.5 absolute bottom-4 left-1/2 -translate-x-1/2 z-[440] bg-white/95 backdrop-blur border border-slate-200 shadow-md rounded-full px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer whitespace-nowrap">
+        <span id="mapViewportPillDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+        <span id="mapViewportPillText">In Map View: Off</span>
+      </button>
 
       <!-- Toast Notification -->
       <div id="toastBanner" class="hidden absolute bottom-5 left-1/2 -translate-x-1/2 z-[600] bg-slate-900 text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg whitespace-nowrap"></div>
@@ -288,6 +304,7 @@
         filtered: [],
         renderLimit: 60,
         selectedId: null,
+        inMapView: false,
         programsExpanded: true,
         mobileTab: 'list',
         mapReady: false,
@@ -331,7 +348,13 @@
         filterGroupsContainer: document.getElementById('filterGroupsContainer'),
         addGroupBtn: document.getElementById('addGroupBtn'),
         matchCountText: document.getElementById('matchCountText'),
+        matchCountLabel: document.getElementById('matchCountLabel'),
         geocodedCountText: document.getElementById('geocodedCountText'),
+        inMapViewBtn: document.getElementById('inMapViewBtn'),
+        inMapViewDot: document.getElementById('inMapViewDot'),
+        mapViewportPill: document.getElementById('mapViewportPill'),
+        mapViewportPillDot: document.getElementById('mapViewportPillDot'),
+        mapViewportPillText: document.getElementById('mapViewportPillText'),
         unhideAllBtn: document.getElementById('unhideAllBtn'),
         restaurantList: document.getElementById('restaurantList'),
         sidebarPanel: document.getElementById('sidebarPanel'),
@@ -647,11 +670,57 @@
         updateCounts();
       }
 
+      function getCurrentMapBounds() {
+        if (state.mode === 'GMAPS' && gMap) {
+          return gMap.getBounds() || null;
+        }
+        if (state.mode === 'FALLBACK' && lMap) {
+          return lMap.getBounds() || null;
+        }
+        return null;
+      }
+
+      function getListRestaurants() {
+        if (!state.inMapView) return state.filtered;
+        const bounds = getCurrentMapBounds();
+        if (!bounds) return state.filtered;
+        return state.filtered.filter(r => bounds.contains({ lat: r.lat, lng: r.lng }));
+      }
+
+      function updateInMapViewUI(listCount) {
+        const active = state.inMapView;
+        el.inMapViewBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        el.mapViewportPill.setAttribute('aria-pressed', active ? 'true' : 'false');
+        if (active) {
+          el.inMapViewBtn.className = 'min-h-[34px] md:min-h-0 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-blue-600 bg-blue-50 text-blue-700 hover:bg-blue-100 transition inline-flex items-center gap-1.5 cursor-pointer';
+          el.inMapViewDot.className = 'w-1.5 h-1.5 rounded-full bg-blue-600';
+          el.mapViewportPill.className = 'inline-flex items-center gap-1.5 absolute bottom-4 left-1/2 -translate-x-1/2 z-[440] bg-blue-600 border border-blue-700 shadow-md rounded-full px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition cursor-pointer whitespace-nowrap';
+          el.mapViewportPillDot.className = 'w-2 h-2 rounded-full bg-white';
+          el.mapViewportPillText.textContent = `In Map View: ${listCount.toLocaleString()}`;
+        } else {
+          el.inMapViewBtn.className = 'min-h-[34px] md:min-h-0 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 transition inline-flex items-center gap-1.5 cursor-pointer';
+          el.inMapViewDot.className = 'w-1.5 h-1.5 rounded-full bg-slate-400';
+          el.mapViewportPill.className = 'inline-flex items-center gap-1.5 absolute bottom-4 left-1/2 -translate-x-1/2 z-[440] bg-white/95 backdrop-blur border border-slate-200 shadow-md rounded-full px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer whitespace-nowrap';
+          el.mapViewportPillDot.className = 'w-2 h-2 rounded-full bg-slate-400';
+          el.mapViewportPillText.textContent = 'In Map View: Off';
+        }
+      }
+
+      function toggleInMapView() {
+        state.inMapView = !state.inMapView;
+        state.renderLimit = 60;
+        renderList();
+        updateCounts();
+      }
+
       function updateCounts() {
         const total = state.filtered.length;
-        el.matchCountText.textContent = total.toLocaleString();
+        const listCount = getListRestaurants().length;
+        el.matchCountText.textContent = listCount.toLocaleString();
+        el.matchCountLabel.textContent = state.inMapView ? 'in map view' : 'restaurants';
         el.geocodedCountText.textContent = `${total.toLocaleString()} pinned`;
         el.mobileDrawerCount.textContent = total.toLocaleString();
+        updateInMapViewUI(listCount);
 
         const hiddenCount = state.hiddenIds.size;
         el.unhideAllBtn.textContent = `Unhide All (${hiddenCount.toLocaleString()})`;
@@ -680,12 +749,15 @@
       // Render Sidebar List
       function renderList() {
         el.restaurantList.innerHTML = '';
-        const list = state.filtered;
+        const list = getListRestaurants();
         if (list.length === 0) {
+          const emptyMsg = state.inMapView && state.filtered.length > 0
+            ? 'No matching restaurants in this map area. Pan or zoom out, or turn off In Map View.'
+            : 'Try switching a group to ANY (OR), changing the group join to OR, or clearing a filter.';
           el.restaurantList.innerHTML = `
             <div class="p-8 text-center text-sm text-slate-500">
               <p class="font-medium text-slate-700">No matching restaurants</p>
-              <p class="text-xs mt-1">Try switching a group to ANY (OR), changing the group join to OR, or clearing a filter.</p>
+              <p class="text-xs mt-1">${emptyMsg}</p>
             </div>
           `;
           return;
@@ -765,6 +837,13 @@
             maxZoom: 18,
           }).addTo(lMap);
           lLayerGroup = L.layerGroup().addTo(lMap);
+          lMap.on('moveend', () => {
+            if (state.inMapView) {
+              state.renderLimit = 60;
+              renderList();
+              updateCounts();
+            }
+          });
         }
         requestAnimationFrame(() => requestAnimationFrame(() => { if (lMap) lMap.invalidateSize(true); }));
       }
@@ -891,17 +970,26 @@
           if (m) visibleMarkers.push(m);
         }
 
-        if (window.markerClusterer && window.markerClusterer.MarkerClusterer) {
+        const shouldCluster = visibleMarkers.length > 200 && window.markerClusterer && window.markerClusterer.MarkerClusterer;
+        if (shouldCluster) {
+          gMarkersById.forEach((marker) => marker.setMap(null));
           if (!gClusterer) {
+            const algo = window.markerClusterer.SuperClusterAlgorithm
+              ? new window.markerClusterer.SuperClusterAlgorithm({ maxZoom: 11, radius: 40, minPoints: 15 })
+              : undefined;
             gClusterer = new window.markerClusterer.MarkerClusterer({
               map: gMap,
               markers: visibleMarkers,
+              ...(algo ? { algorithm: algo } : {}),
             });
           } else {
             gClusterer.clearMarkers();
             gClusterer.addMarkers(visibleMarkers);
           }
         } else {
+          if (gClusterer) {
+            gClusterer.clearMarkers();
+          }
           const visibleSet = new Set(state.filtered.map(r => r.id));
           gMarkersById.forEach((marker, id) => {
             marker.setMap(visibleSet.has(id) ? gMap : null);
@@ -945,6 +1033,13 @@
           fullscreenControl: true,
         });
         gInfoWindow = new google.maps.InfoWindow();
+        gMap.addListener('idle', () => {
+          if (state.inMapView) {
+            state.renderLimit = 60;
+            renderList();
+            updateCounts();
+          }
+        });
         state.mapReady = true;
         state.mode = 'GMAPS';
         state.gmapsFailedReason = '';
@@ -1042,6 +1137,7 @@
       function resetAllFilters() {
         state.groups = [{ id: nextGroupId++, op: 'ALL', progs: new Set() }];
         state.groupJoinOp = 'AND';
+        state.inMapView = false;
         state.cityIdx = 'ALL';
         el.citySelect.value = 'ALL';
         state.search = '';
@@ -1053,6 +1149,9 @@
       }
 
       // Event Listeners
+      el.inMapViewBtn.addEventListener('click', toggleInMapView);
+      el.mapViewportPill.addEventListener('click', toggleInMapView);
+
       el.searchInput.addEventListener('input', () => {
         state.search = el.searchInput.value;
         el.clearSearchBtn.classList.toggle('hidden', !state.search);
