@@ -19,6 +19,23 @@
     .custom-scroll::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
     .leaflet-popup-content { margin: 10px 12px; }
     .gm-style-iw-d { overflow: auto !important; }
+    .gmap-pin-label {
+      text-shadow: -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff, 1.5px 1.5px 0 #fff, 0 -1.5px 0 #fff, 0 1.5px 0 #fff, -1.5px 0 0 #fff, 1.5px 0 0 #fff;
+      pointer-events: none;
+    }
+    .leaflet-pin-label {
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+      color: #0f172a;
+      font-family: Inter, system-ui, sans-serif;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 5px;
+      pointer-events: none;
+    }
+    .leaflet-pin-label::before { display: none; }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-900 h-[100dvh] flex flex-col overflow-hidden">
@@ -338,6 +355,51 @@
       let gUserCircle = null;
       let lUserMarker = null;
       let lUserCircle = null;
+      const LABEL_ZOOM_THRESHOLD = 15;
+      let gLabelsVisible = false;
+      let lLabelsVisible = false;
+
+      function formatPinLabel(name) {
+        return name.length > 22 ? name.slice(0, 21) + '…' : name;
+      }
+
+      function makeGMapLabel(r) {
+        return {
+          text: formatPinLabel(r.name),
+          color: '#0f172a',
+          fontSize: '11px',
+          fontWeight: '700',
+          className: 'gmap-pin-label',
+        };
+      }
+
+      function syncGMarkerLabels() {
+        for (let i = 0; i < state.filtered.length; i++) {
+          const r = state.filtered[i];
+          const m = gMarkersById.get(r.id);
+          if (m) m.setLabel(gLabelsVisible ? makeGMapLabel(r) : null);
+        }
+      }
+
+      function syncLeafletMarkerLabels() {
+        for (let i = 0; i < state.filtered.length; i++) {
+          const r = state.filtered[i];
+          const m = lMarkersById.get(r.id);
+          if (!m) continue;
+          if (lLabelsVisible) {
+            if (!m.getTooltip()) {
+              m.bindTooltip(escapeHtml(formatPinLabel(r.name)), {
+                permanent: true,
+                direction: 'bottom',
+                offset: [0, 6],
+                className: 'leaflet-pin-label',
+              });
+            }
+          } else if (m.getTooltip()) {
+            m.unbindTooltip();
+          }
+        }
+      }
       let lLayerGroup = null;
       const lMarkersById = new Map();
 
@@ -890,6 +952,13 @@
               updateCounts();
             }
           });
+          lMap.on('zoomend', () => {
+            const shouldShow = (lMap.getZoom() || 0) >= LABEL_ZOOM_THRESHOLD;
+            if (shouldShow !== lLabelsVisible) {
+              lLabelsVisible = shouldShow;
+              syncLeafletMarkerLabels();
+            }
+          });
         }
         requestAnimationFrame(() => requestAnimationFrame(() => { if (lMap) lMap.invalidateSize(true); }));
       }
@@ -939,6 +1008,8 @@
           lLayerGroup.addLayer(marker);
           if (i < 500) bounds.push([r.lat, r.lng]);
         }
+        lLabelsVisible = (lMap.getZoom() || 0) >= LABEL_ZOOM_THRESHOLD;
+        syncLeafletMarkerLabels();
         if (state.cityIdx !== 'ALL' && bounds.length > 0 && state.filtered.length < 2500) {
           const c = CITIES[Number(state.cityIdx)];
           lMap.setView([c.lat, c.lng], 13);
@@ -996,6 +1067,17 @@
           marker = new google.maps.Marker({
             position: { lat: r.lat, lng: r.lng },
             title: r.name,
+            icon: {
+              path: 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z',
+              fillColor: r.primaryColor || '#EF4444',
+              fillOpacity: 1,
+              strokeColor: '#FFFFFF',
+              strokeWeight: 1.5,
+              scale: 1.25,
+              anchor: new google.maps.Point(12, 22),
+              labelOrigin: new google.maps.Point(12, 30),
+            },
+            label: gLabelsVisible ? makeGMapLabel(r) : null,
             optimized: true,
           });
           marker.addListener('click', () => {
@@ -1043,6 +1125,8 @@
           visibleMarkers.forEach(m => m.setMap(gMap));
         }
 
+        gLabelsVisible = (gMap.getZoom() || 0) >= LABEL_ZOOM_THRESHOLD;
+        syncGMarkerLabels();
         if (state.cityIdx !== 'ALL' && state.filtered.length > 0 && state.filtered.length < 2500) {
           const c = CITIES[Number(state.cityIdx)];
           gMap.setCenter({ lat: c.lat, lng: c.lng });
@@ -1224,6 +1308,13 @@
             state.renderLimit = 60;
             renderList();
             updateCounts();
+          }
+        });
+        gMap.addListener('zoom_changed', () => {
+          const shouldShow = (gMap.getZoom() || 0) >= LABEL_ZOOM_THRESHOLD;
+          if (shouldShow !== gLabelsVisible) {
+            gLabelsVisible = shouldShow;
+            syncGMarkerLabels();
           }
         });
         state.mapReady = true;
