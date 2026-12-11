@@ -2,11 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Bay Area Dining Rewards — Interactive Map</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/@googlemaps/markerclusterer/dist/index.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -17,25 +18,26 @@
     .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
     .custom-scroll::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
     .leaflet-popup-content { margin: 10px 12px; }
+    .gm-style-iw-d { overflow: auto !important; }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-900 h-screen flex flex-col overflow-hidden">
+<body class="bg-slate-50 text-slate-900 h-[100dvh] flex flex-col overflow-hidden">
 
   <!-- Top Header -->
-  <header class="bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-3 shrink-0 z-20">
-    <div class="flex items-center gap-2.5 min-w-0">
+  <header class="bg-white border-b border-slate-200 px-3 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between gap-2 sm:gap-3 shrink-0 z-20">
+    <div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
       <div class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-sm shrink-0">BR</div>
       <div class="min-w-0">
-        <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">Bay Area Dining Rewards Map</h1>
-        <p class="text-xs text-slate-500 truncate" id="headerSubtitle">4,917 pre-geocoded restaurants across 49 cities · 15 reward programs</p>
+        <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">Bay Area Dining Rewards</h1>
+        <p class="hidden sm:block text-xs text-slate-500 truncate" id="headerSubtitle">4,917 pre-geocoded restaurants across 49 cities · 15 reward programs</p>
       </div>
     </div>
 
-    <div class="flex items-center gap-2 shrink-0">
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
       <!-- Mobile view switcher -->
-      <div class="flex md:hidden bg-slate-100 p-0.5 rounded-lg text-xs font-medium">
-        <button id="mobileTabList" type="button" class="px-2.5 py-1 rounded-md bg-white shadow-sm text-slate-900">List</button>
-        <button id="mobileTabMap" type="button" class="px-2.5 py-1 rounded-md text-slate-600">Map</button>
+      <div class="flex md:hidden bg-slate-100 p-0.5 rounded-lg text-xs font-semibold">
+        <button id="mobileTabList" type="button" class="min-h-[36px] px-3 rounded-md bg-white shadow-sm text-slate-900 transition">List</button>
+        <button id="mobileTabMap" type="button" class="min-h-[36px] px-3 rounded-md text-slate-600 transition">Map</button>
       </div>
 
       <!-- Mode Indicator & Switcher -->
@@ -45,8 +47,9 @@
       </span>
 
       <button id="switchMapEngineBtn" type="button"
-        class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition">
-        Use Fallback Map
+        class="min-h-[36px] sm:min-h-0 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition">
+        <span class="hidden sm:inline" id="switchMapEngineTextDesktop">Use Fallback Map</span>
+        <span class="sm:hidden" id="switchMapEngineTextMobile">Leaflet</span>
       </button>
     </div>
   </header>
@@ -54,102 +57,145 @@
   <!-- Main Split Workspace -->
   <div class="flex-1 flex flex-col md:flex-row min-h-0 relative">
 
-    <!-- Left Sidebar: Compound Filter Builder + Restaurant List -->
-    <aside id="sidebarPanel" class="w-full md:w-[410px] lg:w-[440px] bg-white border-r border-slate-200 flex flex-col min-h-0 shrink-0">
+    <!-- Left Sidebar (Desktop) / Full-Screen List View (Mobile) -->
+    <aside id="sidebarPanel" class="w-full flex-1 min-h-0 md:flex-none md:w-[410px] lg:w-[440px] bg-white md:border-r border-slate-200 flex flex-col">
 
-      <!-- Filter Controls -->
-      <div class="p-3.5 border-b border-slate-200 space-y-2.5 shrink-0 bg-white">
+      <!-- Search, City & Mobile Filter Trigger -->
+      <div class="p-3 sm:p-3.5 border-b border-slate-200 space-y-2.5 shrink-0 bg-white">
         <!-- Search & City -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div class="relative">
             <input id="searchInput" type="text" placeholder="Search name or street..."
-              class="w-full pl-3 pr-7 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent" />
+              class="w-full min-h-[40px] md:min-h-0 pl-3 pr-8 py-1.5 text-base sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent" />
             <button id="clearSearchBtn" type="button" title="Clear search"
-              class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold">✕</button>
+              class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center text-slate-400 hover:text-slate-600 text-xs font-bold">✕</button>
           </div>
           <select id="citySelect"
-            class="w-full px-2.5 py-1.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-900">
+            class="w-full min-h-[40px] md:min-h-0 px-2.5 py-1.5 text-base sm:text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-900">
             <option value="ALL">All Cities (4,917)</option>
           </select>
         </div>
 
-        <!-- Compound Filter Header: Group Join Mode + Sort + Reset + Collapse -->
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <div class="flex items-center gap-1.5">
-            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Groups</span>
-            <div id="groupJoinToggle" class="hidden inline-flex items-center bg-slate-100 p-0.5 rounded-md text-[11px] font-semibold" title="How filter groups combine">
-              <button id="joinAndBtn" type="button" class="px-2 py-0.5 rounded bg-slate-900 text-white shadow-sm transition">AND</button>
-              <button id="joinOrBtn" type="button" class="px-2 py-0.5 rounded text-slate-600 hover:text-slate-900 transition">OR</button>
-            </div>
-          </div>
+        <!-- Mobile Filter Trigger Row (< 768px) -->
+        <div class="flex md:hidden items-center justify-between gap-2">
+          <button id="mobileOpenFiltersBtn" type="button"
+            class="min-h-[40px] inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 transition">
+            <span>Filters</span>
+            <span id="mobileFilterBadge" class="px-1.5 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-bold">2</span>
+          </button>
 
           <div class="flex items-center gap-2">
-            <select id="sortSelect" class="text-xs border border-slate-300 rounded-lg px-2 py-1 bg-white text-slate-700">
+            <select id="mobileSortSelect" class="min-h-[40px] text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-700">
               <option value="programs_desc">Most Programs</option>
               <option value="name_asc">Name A–Z</option>
               <option value="city_asc">City A–Z</option>
             </select>
-            <button id="resetFiltersBtn" type="button"
-              class="text-xs font-medium text-red-600 hover:text-red-800 underline underline-offset-2 hidden">Reset</button>
-            <button id="toggleProgramsExpandBtn" type="button" class="text-[11px] font-medium text-blue-600 hover:text-blue-800">Collapse</button>
+            <button id="mobileResetBtn" type="button"
+              class="hidden min-h-[40px] px-2.5 text-xs font-semibold text-red-600 hover:text-red-800">Reset</button>
           </div>
         </div>
 
-        <!-- Live Boolean Expression Summary -->
-        <div id="expressionBanner" class="hidden bg-slate-900 text-slate-100 rounded-lg px-2.5 py-1.5 text-[11px] leading-relaxed flex items-start justify-between gap-2">
-          <div class="min-w-0 break-words">
-            <span class="text-slate-400 uppercase tracking-wider text-[10px] font-semibold mr-1.5">Filter:</span>
-            <span id="expressionText" class="font-mono text-emerald-300"></span>
-          </div>
+        <!-- Mobile Active Expression Preview (< 768px) -->
+        <div id="mobileExpressionBanner" class="hidden md:hidden bg-slate-900 text-slate-100 rounded-lg px-2.5 py-1.5 text-[11px] leading-relaxed">
+          <span class="text-slate-400 uppercase tracking-wider text-[10px] font-semibold mr-1">Filter:</span>
+          <span id="mobileExpressionText" class="font-mono text-emerald-300 break-words"></span>
         </div>
 
-        <!-- Compound Filter Group Builder -->
-        <div id="filterBuilderWrap" class="space-y-2">
-          <div id="filterGroupsContainer" class="space-y-2 max-h-56 overflow-y-auto custom-scroll pr-0.5"></div>
-          <div class="flex items-center justify-between gap-2 pt-0.5">
-            <button id="addGroupBtn" type="button"
-              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-dashed border-slate-300 hover:border-slate-500 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition">
-              <span>+ Add Group</span>
+        <!-- Filter Drawer (Full-screen Sheet on Mobile, Inline on Desktop) -->
+        <div id="filterDrawer" class="hidden md:block fixed inset-0 z-[550] bg-white flex flex-col md:static md:inset-auto md:z-auto md:bg-transparent">
+          <!-- Mobile Drawer Sticky Header -->
+          <div class="flex md:hidden items-center justify-between px-4 py-3 border-b border-slate-200 bg-white shrink-0">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Filter Programs</h2>
+              <p class="text-xs text-slate-500">Combine groups with AND / OR</p>
+            </div>
+            <button id="mobileCloseFiltersBtn" type="button"
+              class="min-h-[40px] px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold shadow-sm">
+              Apply (<span id="mobileDrawerCount">4,013</span>)
             </button>
-            <span class="text-[11px] text-slate-400">e.g. Group 1 (ALL) + Group 2 (ANY)</span>
+          </div>
+
+          <!-- Drawer Body (Scrollable on Mobile, Compact Inline on Desktop) -->
+          <div class="flex-1 overflow-y-auto p-4 md:p-0 space-y-3 md:space-y-2.5 md:overflow-visible">
+            <!-- Compound Filter Header: Group Join Mode + Sort + Reset + Collapse -->
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="flex items-center gap-2">
+                <span class="text-xs md:text-[11px] font-semibold uppercase tracking-wider text-slate-500">Groups</span>
+                <div id="groupJoinToggle" class="hidden inline-flex items-center bg-slate-100 p-0.5 rounded-md text-xs md:text-[11px] font-semibold" title="How filter groups combine">
+                  <button id="joinAndBtn" type="button" class="min-h-[36px] md:min-h-0 px-3 md:px-2 py-1 md:py-0.5 rounded bg-slate-900 text-white shadow-sm transition">AND</button>
+                  <button id="joinOrBtn" type="button" class="min-h-[36px] md:min-h-0 px-3 md:px-2 py-1 md:py-0.5 rounded text-slate-600 hover:text-slate-900 transition">OR</button>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <select id="sortSelect" class="hidden md:block text-xs border border-slate-300 rounded-lg px-2 py-1 bg-white text-slate-700">
+                  <option value="programs_desc">Most Programs</option>
+                  <option value="name_asc">Name A–Z</option>
+                  <option value="city_asc">City A–Z</option>
+                </select>
+                <button id="resetFiltersBtn" type="button"
+                  class="min-h-[36px] md:min-h-0 px-2 md:px-0 text-xs font-medium text-red-600 hover:text-red-800 underline underline-offset-2 hidden">Reset</button>
+                <button id="toggleProgramsExpandBtn" type="button" class="hidden md:inline-block text-[11px] font-medium text-blue-600 hover:text-blue-800">Collapse</button>
+              </div>
+            </div>
+
+            <!-- Live Boolean Expression Summary -->
+            <div id="expressionBanner" class="hidden bg-slate-900 text-slate-100 rounded-lg px-2.5 py-1.5 text-[11px] leading-relaxed flex items-start justify-between gap-2">
+              <div class="min-w-0 break-words">
+                <span class="text-slate-400 uppercase tracking-wider text-[10px] font-semibold mr-1.5">Filter:</span>
+                <span id="expressionText" class="font-mono text-emerald-300"></span>
+              </div>
+            </div>
+
+            <!-- Compound Filter Group Builder -->
+            <div id="filterBuilderWrap" class="space-y-2">
+              <div id="filterGroupsContainer" class="space-y-2.5 md:space-y-2 md:max-h-56 md:overflow-y-auto custom-scroll pr-0.5"></div>
+              <div class="flex items-center justify-between gap-2 pt-1 md:pt-0.5">
+                <button id="addGroupBtn" type="button"
+                  class="min-h-[40px] md:min-h-0 inline-flex items-center gap-1 px-3 md:px-2.5 py-1.5 md:py-1 rounded-lg border border-dashed border-slate-300 hover:border-slate-500 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition">
+                  <span>+ Add Group</span>
+                </button>
+                <span class="text-[11px] text-slate-400 hidden sm:inline">e.g. Group 1 (ALL) + Group 2 (ANY)</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
       <!-- Results Count & Unhide All Bar -->
-      <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-xs shrink-0">
+      <div class="px-3 sm:px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-xs shrink-0">
         <div>
           <span class="font-semibold text-slate-900" id="matchCountText">4,917</span>
           <span class="text-slate-500">restaurants</span>
-          <span class="text-slate-400 mx-1">·</span>
-          <span class="text-emerald-700 font-medium" id="geocodedCountText">4,917 pinned</span>
+          <span class="hidden sm:inline text-slate-400 mx-1">·</span>
+          <span class="hidden sm:inline text-emerald-700 font-medium" id="geocodedCountText">4,917 pinned</span>
         </div>
         <button id="unhideAllBtn" type="button" disabled
-          class="px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-200 bg-white text-slate-400 disabled:opacity-60 disabled:cursor-not-allowed transition">
+          class="min-h-[34px] md:min-h-0 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-200 bg-white text-slate-400 disabled:opacity-60 disabled:cursor-not-allowed transition">
           Unhide All (0)
         </button>
       </div>
 
       <!-- Restaurant Cards List -->
-      <div id="restaurantList" class="flex-1 overflow-y-auto custom-scroll divide-y divide-slate-100"></div>
+      <div id="restaurantList" class="flex-1 overflow-y-auto custom-scroll divide-y divide-slate-100 overscroll-contain"></div>
     </aside>
 
     <!-- Right Area: Dual Map Container + Fallback Notice -->
-    <main id="mapPanel" class="hidden md:flex flex-1 relative bg-slate-200 min-h-[420px]">
+    <main id="mapPanel" class="hidden md:flex flex-1 relative bg-slate-200 min-h-0">
       <!-- Google Maps Canvas -->
       <div id="mapCanvas" class="w-full h-full"></div>
       <!-- Leaflet Fallback Map Canvas -->
       <div id="fallbackMapCanvas" class="hidden w-full h-full z-0"></div>
 
       <!-- Fallback Map Notice Banner -->
-      <div id="fallbackNoticePill" class="hidden absolute top-3 left-14 right-4 sm:right-auto z-[450] bg-white/95 backdrop-blur border border-amber-200 shadow-md rounded-xl sm:rounded-full px-3.5 py-1.5 text-xs font-medium text-slate-700 flex items-center gap-2 flex-wrap">
+      <div id="fallbackNoticePill" class="hidden absolute top-3 left-14 right-3 sm:right-auto z-[450] bg-white/95 backdrop-blur border border-amber-200 shadow-md rounded-xl sm:rounded-full px-3.5 py-1.5 text-xs font-medium text-slate-700 flex items-center gap-2 flex-wrap">
         <span class="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
-        <span id="fallbackNoticeText"><strong>Fallback Map:</strong> Showing all 4,917 pre-geocoded pins via Leaflet.</span>
+        <span id="fallbackNoticeText"><strong>Fallback Map:</strong> Showing all pre-geocoded pins via Leaflet.</span>
         <button id="retryGmapsBtn" type="button" class="text-blue-600 hover:text-blue-800 font-semibold underline underline-offset-2">Try Google Maps</button>
       </div>
 
       <!-- Toast Notification -->
-      <div id="toastBanner" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 z-[600] bg-slate-900 text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg"></div>
+      <div id="toastBanner" class="hidden absolute bottom-5 left-1/2 -translate-x-1/2 z-[600] bg-slate-900 text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg whitespace-nowrap"></div>
     </main>
   </div>
 
@@ -234,7 +280,7 @@
       const state = {
         mode: 'LOADING', // 'LOADING' | 'GMAPS' | 'FALLBACK'
         groups: createDefaultGroups(),
-        groupJoinOp: 'OR', // 'AND' | 'OR'
+        groupJoinOp: 'AND', // 'AND' | 'OR'
         hiddenIds: loadHiddenIds(),
         cityIdx: 'ALL',
         search: '',
@@ -251,6 +297,7 @@
       // Google Maps Objects
       let gMap = null;
       let gInfoWindow = null;
+      let gClusterer = null;
       const gMarkersById = new Map();
 
       // Leaflet Fallback Objects
@@ -263,6 +310,15 @@
         searchInput: document.getElementById('searchInput'),
         clearSearchBtn: document.getElementById('clearSearchBtn'),
         citySelect: document.getElementById('citySelect'),
+        filterDrawer: document.getElementById('filterDrawer'),
+        mobileOpenFiltersBtn: document.getElementById('mobileOpenFiltersBtn'),
+        mobileCloseFiltersBtn: document.getElementById('mobileCloseFiltersBtn'),
+        mobileFilterBadge: document.getElementById('mobileFilterBadge'),
+        mobileDrawerCount: document.getElementById('mobileDrawerCount'),
+        mobileSortSelect: document.getElementById('mobileSortSelect'),
+        mobileResetBtn: document.getElementById('mobileResetBtn'),
+        mobileExpressionBanner: document.getElementById('mobileExpressionBanner'),
+        mobileExpressionText: document.getElementById('mobileExpressionText'),
         groupJoinToggle: document.getElementById('groupJoinToggle'),
         joinAndBtn: document.getElementById('joinAndBtn'),
         joinOrBtn: document.getElementById('joinOrBtn'),
@@ -291,6 +347,8 @@
         modeDot: document.getElementById('modeDot'),
         modeBadgeText: document.getElementById('modeBadgeText'),
         switchMapEngineBtn: document.getElementById('switchMapEngineBtn'),
+        switchMapEngineTextDesktop: document.getElementById('switchMapEngineTextDesktop'),
+        switchMapEngineTextMobile: document.getElementById('switchMapEngineTextMobile'),
         toastBanner: document.getElementById('toastBanner'),
       };
 
@@ -298,7 +356,7 @@
         el.toastBanner.textContent = msg;
         el.toastBanner.classList.remove('hidden');
         clearTimeout(showToast._t);
-        showToast._t = setTimeout(() => el.toastBanner.classList.add('hidden'), 3500);
+        showToast._t = setTimeout(() => el.toastBanner.classList.add('hidden'), 3200);
       }
 
       // Populate City Dropdown
@@ -329,26 +387,30 @@
         const progs = getProgramsForMask(r.mask);
         const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.name + ' ' + r.location)}`;
         return `
-          <div style="font-family:Inter,sans-serif;max-width:260px;padding:2px;">
-            <div style="font-weight:700;font-size:14px;color:#0f172a;">${escapeHtml(r.name)}</div>
+          <div style="font-family:Inter,sans-serif;max-width:min(265px,76vw);padding:2px;">
+            <div style="font-weight:700;font-size:14px;color:#0f172a;line-height:1.3;">${escapeHtml(r.name)}</div>
             <div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.4;">${escapeHtml(r.location)}</div>
             <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:#64748b;margin-top:9px;">Programs (${progs.length})</div>
             <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">
               ${progs.map(p => `<span style="display:inline-flex;align-items:center;gap:4px;background:#f1f5f9;color:#1e293b;padding:2px 7px;border-radius:6px;font-size:11px;font-weight:500;"><span style="width:6px;height:6px;border-radius:999px;background:${p.color};"></span>${escapeHtml(p.name)}</span>`).join('')}
             </div>
             <div style="margin-top:10px;padding-top:8px;border-top:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:600;color:#2563eb;text-decoration:none;">Open in Google Maps &rarr;</a>
-              <button type="button" data-hide-id="${r.id}" style="font-size:11px;font-weight:600;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;padding:3px 8px;border-radius:6px;cursor:pointer;">Hide</button>
+              <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:600;color:#2563eb;text-decoration:none;padding:4px 0;">Open in Google Maps &rarr;</a>
+              <button type="button" data-hide-id="${r.id}" style="font-size:12px;font-weight:600;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;padding:5px 10px;border-radius:6px;cursor:pointer;">Hide</button>
             </div>
           </div>
         `;
       }
 
-      // Update live boolean expression summary
+      // Update live boolean expression summary (both desktop & mobile)
       function updateExpressionSummary() {
         const active = state.groups.filter(g => g.progs.size > 0);
+        el.mobileFilterBadge.textContent = String(active.length);
+        el.mobileFilterBadge.classList.toggle('hidden', active.length === 0);
+
         if (active.length === 0) {
           el.expressionBanner.classList.add('hidden');
+          el.mobileExpressionBanner.classList.add('hidden');
           return;
         }
         const parts = active.map(g => {
@@ -358,8 +420,11 @@
           const expr = names.join(innerJoiner);
           return active.length > 1 ? `(${expr})` : expr;
         });
-        el.expressionText.textContent = parts.join(` ${state.groupJoinOp} `);
+        const exprStr = parts.join(` ${state.groupJoinOp} `);
+        el.expressionText.textContent = exprStr;
         el.expressionBanner.classList.remove('hidden');
+        el.mobileExpressionText.textContent = exprStr;
+        el.mobileExpressionBanner.classList.remove('hidden');
       }
 
       // Render Compound Filter Groups
@@ -370,11 +435,11 @@
         const multiGroup = state.groups.length > 1;
         el.groupJoinToggle.classList.toggle('hidden', !multiGroup);
         if (state.groupJoinOp === 'AND') {
-          el.joinAndBtn.className = 'px-2 py-0.5 rounded bg-slate-900 text-white shadow-sm transition';
-          el.joinOrBtn.className = 'px-2 py-0.5 rounded text-slate-600 hover:text-slate-900 transition';
+          el.joinAndBtn.className = 'min-h-[36px] md:min-h-0 px-3 md:px-2 py-1 md:py-0.5 rounded bg-slate-900 text-white shadow-sm transition';
+          el.joinOrBtn.className = 'min-h-[36px] md:min-h-0 px-3 md:px-2 py-1 md:py-0.5 rounded text-slate-600 hover:text-slate-900 transition';
         } else {
-          el.joinOrBtn.className = 'px-2 py-0.5 rounded bg-slate-900 text-white shadow-sm transition';
-          el.joinAndBtn.className = 'px-2 py-0.5 rounded text-slate-600 hover:text-slate-900 transition';
+          el.joinOrBtn.className = 'min-h-[36px] md:min-h-0 px-3 md:px-2 py-1 md:py-0.5 rounded bg-slate-900 text-white shadow-sm transition';
+          el.joinAndBtn.className = 'min-h-[36px] md:min-h-0 px-3 md:px-2 py-1 md:py-0.5 rounded text-slate-600 hover:text-slate-900 transition';
         }
 
         state.groups.forEach((group, gIdx) => {
@@ -384,7 +449,7 @@
             const joinPill = document.createElement('button');
             joinPill.type = 'button';
             joinPill.title = 'Click to toggle AND / OR between groups';
-            joinPill.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition';
+            joinPill.className = 'min-h-[30px] md:min-h-0 px-3 md:px-2 py-1 md:py-0.5 rounded-full text-xs md:text-[10px] font-bold tracking-wider bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition';
             joinPill.textContent = state.groupJoinOp;
             joinPill.addEventListener('click', () => {
               state.groupJoinOp = state.groupJoinOp === 'AND' ? 'OR' : 'AND';
@@ -401,15 +466,15 @@
           }
 
           const card = document.createElement('div');
-          card.className = 'border border-slate-200 rounded-xl p-2.5 bg-slate-50/70 space-y-2';
+          card.className = 'border border-slate-200 rounded-xl p-3 md:p-2.5 bg-slate-50/70 space-y-2.5 md:space-y-2';
 
           // Group Header
           const header = document.createElement('div');
-          header.className = 'flex items-center justify-between gap-2';
+          header.className = 'flex items-center justify-between gap-2 flex-wrap';
 
           const left = document.createElement('div');
           left.className = 'flex items-center gap-2';
-          left.innerHTML = `<span class="text-[11px] font-bold text-slate-700">Group ${gIdx + 1}</span><span class="text-[11px] text-slate-400">(${group.progs.size} selected)</span>`;
+          left.innerHTML = `<span class="text-xs md:text-[11px] font-bold text-slate-700">Group ${gIdx + 1}</span><span class="text-xs md:text-[11px] text-slate-400">(${group.progs.size} selected)</span>`;
 
           const right = document.createElement('div');
           right.className = 'flex items-center gap-1.5';
@@ -418,7 +483,7 @@
           const selectAllBtn = document.createElement('button');
           selectAllBtn.type = 'button';
           selectAllBtn.textContent = allSelected ? 'Clear' : 'Select All';
-          selectAllBtn.className = 'px-1.5 py-0.5 rounded text-[10px] font-semibold text-blue-600 hover:text-blue-800 hover:bg-blue-50 transition';
+          selectAllBtn.className = 'min-h-[36px] md:min-h-0 px-2.5 py-1 md:px-1.5 md:py-0.5 rounded text-xs md:text-[10px] font-semibold text-blue-600 hover:text-blue-800 hover:bg-blue-50 transition';
           selectAllBtn.addEventListener('click', () => {
             if (group.progs.size === PROGRAMS.length) {
               group.progs.clear();
@@ -432,14 +497,14 @@
           right.appendChild(selectAllBtn);
 
           const opWrap = document.createElement('div');
-          opWrap.className = 'inline-flex items-center bg-slate-200/80 p-0.5 rounded-md text-[10px] font-semibold';
+          opWrap.className = 'inline-flex items-center bg-slate-200/80 p-0.5 rounded-md text-xs md:text-[10px] font-semibold';
 
           const allBtn = document.createElement('button');
           allBtn.type = 'button';
           allBtn.textContent = 'ALL (AND)';
           allBtn.className = group.op === 'ALL'
-            ? 'px-1.5 py-0.5 rounded bg-slate-900 text-white shadow-sm transition'
-            : 'px-1.5 py-0.5 rounded text-slate-600 hover:text-slate-900 transition';
+            ? 'min-h-[34px] md:min-h-0 px-2.5 py-1 md:px-1.5 md:py-0.5 rounded bg-slate-900 text-white shadow-sm transition'
+            : 'min-h-[34px] md:min-h-0 px-2.5 py-1 md:px-1.5 md:py-0.5 rounded text-slate-600 hover:text-slate-900 transition';
           allBtn.addEventListener('click', () => {
             group.op = 'ALL';
             state.renderLimit = 60;
@@ -451,8 +516,8 @@
           anyBtn.type = 'button';
           anyBtn.textContent = 'ANY (OR)';
           anyBtn.className = group.op === 'ANY'
-            ? 'px-1.5 py-0.5 rounded bg-slate-900 text-white shadow-sm transition'
-            : 'px-1.5 py-0.5 rounded text-slate-600 hover:text-slate-900 transition';
+            ? 'min-h-[34px] md:min-h-0 px-2.5 py-1 md:px-1.5 md:py-0.5 rounded bg-slate-900 text-white shadow-sm transition'
+            : 'min-h-[34px] md:min-h-0 px-2.5 py-1 md:px-1.5 md:py-0.5 rounded text-slate-600 hover:text-slate-900 transition';
           anyBtn.addEventListener('click', () => {
             group.op = 'ANY';
             state.renderLimit = 60;
@@ -468,7 +533,7 @@
             const delBtn = document.createElement('button');
             delBtn.type = 'button';
             delBtn.title = 'Remove group';
-            delBtn.className = 'w-5 h-5 rounded flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 text-xs font-bold transition';
+            delBtn.className = 'w-9 h-9 md:w-5 md:h-5 rounded flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 text-sm md:text-xs font-bold transition';
             delBtn.textContent = '✕';
             delBtn.addEventListener('click', () => {
               state.groups = state.groups.filter(g => g.id !== group.id);
@@ -485,20 +550,20 @@
 
           // Chips inside this group
           const chipsWrap = document.createElement('div');
-          chipsWrap.className = 'flex flex-wrap gap-1';
+          chipsWrap.className = 'flex flex-wrap gap-1.5 md:gap-1';
           PROGRAMS.forEach((p, idx) => {
             const active = group.progs.has(idx);
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border transition ${
+            btn.className = `min-h-[38px] md:min-h-0 inline-flex items-center gap-1.5 md:gap-1 px-3 py-1.5 md:px-2 md:py-0.5 rounded-full text-xs md:text-[11px] font-medium border transition ${
               active
                 ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
                 : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
             }`;
             btn.innerHTML = `
-              <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${p.color}"></span>
+              <span class="w-2 h-2 md:w-1.5 md:h-1.5 rounded-full shrink-0" style="background:${p.color}"></span>
               <span>${escapeHtml(p.name)}</span>
-              <span class="${active ? 'text-slate-300' : 'text-slate-400'} text-[10px]">${p.count.toLocaleString()}</span>
+              <span class="${active ? 'text-slate-300' : 'text-slate-400'} text-[11px] md:text-[10px]">${p.count.toLocaleString()}</span>
             `;
             btn.addEventListener('click', () => {
               if (group.progs.has(idx)) group.progs.delete(idx);
@@ -574,6 +639,7 @@
         state.filtered = out;
         const anyFilterActive = hasProgFilter || state.groups.length > 1 || cityFilter !== null || q.length > 0;
         el.resetFiltersBtn.classList.toggle('hidden', !anyFilterActive);
+        el.mobileResetBtn.classList.toggle('hidden', !anyFilterActive);
 
         updateExpressionSummary();
         renderList();
@@ -585,14 +651,15 @@
         const total = state.filtered.length;
         el.matchCountText.textContent = total.toLocaleString();
         el.geocodedCountText.textContent = `${total.toLocaleString()} pinned`;
+        el.mobileDrawerCount.textContent = total.toLocaleString();
 
         const hiddenCount = state.hiddenIds.size;
         el.unhideAllBtn.textContent = `Unhide All (${hiddenCount.toLocaleString()})`;
         el.unhideAllBtn.disabled = hiddenCount === 0;
         if (hiddenCount > 0) {
-          el.unhideAllBtn.className = 'px-2.5 py-1 rounded-md text-[11px] font-semibold border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 transition cursor-pointer';
+          el.unhideAllBtn.className = 'min-h-[34px] md:min-h-0 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 transition cursor-pointer';
         } else {
-          el.unhideAllBtn.className = 'px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-200 bg-white text-slate-400 disabled:opacity-60 disabled:cursor-not-allowed transition';
+          el.unhideAllBtn.className = 'min-h-[34px] md:min-h-0 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-200 bg-white text-slate-400 disabled:opacity-60 disabled:cursor-not-allowed transition';
         }
       }
 
@@ -632,7 +699,7 @@
           const isSelected = state.selectedId === r.id;
 
           const card = document.createElement('div');
-          card.className = `p-3.5 cursor-pointer transition hover:bg-slate-50 ${isSelected ? 'bg-blue-50/70 border-l-4 border-l-slate-900' : ''}`;
+          card.className = `p-3.5 cursor-pointer transition hover:bg-slate-50 active:bg-slate-100 ${isSelected ? 'bg-blue-50/70 border-l-4 border-l-slate-900' : ''}`;
           card.innerHTML = `
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
@@ -640,7 +707,7 @@
                 <p class="text-xs text-slate-500 mt-0.5 truncate">${escapeHtml(r.location)}</p>
               </div>
               <button type="button" data-card-hide-id="${r.id}" title="Hide this restaurant"
-                class="shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-md border border-slate-200 bg-white text-slate-500 hover:text-red-700 hover:bg-red-50 hover:border-red-200 transition">
+                class="min-h-[34px] md:min-h-0 shrink-0 text-xs md:text-[11px] font-medium px-3 py-1 md:px-2 md:py-0.5 rounded-md border border-slate-200 bg-white text-slate-500 hover:text-red-700 hover:bg-red-50 hover:border-red-200 transition">
                 Hide
               </button>
             </div>
@@ -669,7 +736,7 @@
           moreWrap.className = 'p-3 text-center';
           const moreBtn = document.createElement('button');
           moreBtn.type = 'button';
-          moreBtn.className = 'w-full py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition';
+          moreBtn.className = 'w-full min-h-[42px] md:min-h-0 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition';
           moreBtn.textContent = `Show more (${(list.length - state.renderLimit).toLocaleString()} remaining)`;
           moreBtn.addEventListener('click', () => {
             state.renderLimit += 60;
@@ -691,6 +758,7 @@
             preferCanvas: true,
             center: [37.65, -122.15],
             zoom: 10,
+            zoomControl: true,
           });
           L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
             attribution: 'Tiles &copy; Esri',
@@ -698,7 +766,7 @@
           }).addTo(lMap);
           lLayerGroup = L.layerGroup().addTo(lMap);
         }
-        setTimeout(() => { if (lMap) lMap.invalidateSize(); }, 50);
+        requestAnimationFrame(() => requestAnimationFrame(() => { if (lMap) lMap.invalidateSize(true); }));
       }
 
       function enterFallbackMode(reasonText) {
@@ -707,7 +775,7 @@
           state.gmapsFailedReason = reasonText;
           el.fallbackNoticeText.innerHTML = `<strong>Fallback Map:</strong> ${escapeHtml(reasonText)}`;
         } else {
-          el.fallbackNoticeText.innerHTML = '<strong>Fallback Map:</strong> Showing all 4,917 pre-geocoded pins via Leaflet.';
+          el.fallbackNoticeText.innerHTML = '<strong>Fallback Map:</strong> Showing all pre-geocoded pins via Leaflet.';
         }
         el.mapCanvas.classList.add('hidden');
         el.fallbackMapCanvas.classList.remove('hidden');
@@ -722,13 +790,14 @@
       function syncFallbackMarkers() {
         if (!lMap || !lLayerGroup || state.mode !== 'FALLBACK') return;
         lLayerGroup.clearLayers();
+        const isMobile = window.innerWidth < 768;
         const bounds = [];
         for (let i = 0; i < state.filtered.length; i++) {
           const r = state.filtered[i];
           let marker = lMarkersById.get(r.id);
           if (!marker) {
             marker = L.circleMarker([r.lat, r.lng], {
-              radius: 5.5,
+              radius: isMobile ? 7.5 : 5.5,
               fillColor: r.primaryColor,
               color: '#ffffff',
               weight: 1.5,
@@ -752,19 +821,14 @@
       }
 
       // ============================
-      // GOOGLE MAPS API MODE (Embedded Key, 0 Geocoding Calls)
+      // GOOGLE MAPS API MODE (Embedded Key, MarkerClusterer, 0 Geocoding Calls)
       // ============================
-      function handleSelectRestaurant(r) {
-        state.selectedId = r.id;
-        renderList();
-        if (window.innerWidth < 768) {
-          setMobileTab('map');
-        }
-
+      function focusRestaurantOnMap(r) {
         if (state.mode === 'FALLBACK') {
           initFallbackMap();
           const marker = lMarkersById.get(r.id);
           if (lMap && marker) {
+            lMap.invalidateSize(true);
             lMap.setView([r.lat, r.lng], Math.max(lMap.getZoom(), 15));
             marker.bindPopup(buildPopupHtml(r)).openPopup();
           }
@@ -772,13 +836,25 @@
         }
 
         if (state.mode !== 'GMAPS' || !state.mapReady) return;
-
         const marker = createOrUpdateGMarker(r);
         if (marker && gMap) {
-          marker.setMap(gMap);
+          if (!gClusterer) marker.setMap(gMap);
+          if (window.google && window.google.maps) {
+            google.maps.event.trigger(gMap, 'resize');
+          }
           gMap.panTo(marker.getPosition());
-          if (gMap.getZoom() < 15) gMap.setZoom(15);
+          if (gMap.getZoom() < 16) gMap.setZoom(16);
           openGInfoWindowFor(r, marker);
+        }
+      }
+
+      function handleSelectRestaurant(r) {
+        state.selectedId = r.id;
+        renderList();
+        if (window.innerWidth < 768) {
+          setMobileTab('map', () => focusRestaurantOnMap(r));
+        } else {
+          focusRestaurantOnMap(r);
         }
       }
 
@@ -809,14 +885,30 @@
 
       function syncGMarkersToFiltered() {
         if (!gMap || state.mode !== 'GMAPS') return;
-        const visibleSet = new Set(state.filtered.map(r => r.id));
-        gMarkersById.forEach((marker, id) => {
-          marker.setMap(visibleSet.has(id) ? gMap : null);
-        });
+        const visibleMarkers = [];
         for (let i = 0; i < state.filtered.length; i++) {
           const m = createOrUpdateGMarker(state.filtered[i]);
-          if (m) m.setMap(gMap);
+          if (m) visibleMarkers.push(m);
         }
+
+        if (window.markerClusterer && window.markerClusterer.MarkerClusterer) {
+          if (!gClusterer) {
+            gClusterer = new window.markerClusterer.MarkerClusterer({
+              map: gMap,
+              markers: visibleMarkers,
+            });
+          } else {
+            gClusterer.clearMarkers();
+            gClusterer.addMarkers(visibleMarkers);
+          }
+        } else {
+          const visibleSet = new Set(state.filtered.map(r => r.id));
+          gMarkersById.forEach((marker, id) => {
+            marker.setMap(visibleSet.has(id) ? gMap : null);
+          });
+          visibleMarkers.forEach(m => m.setMap(gMap));
+        }
+
         if (state.cityIdx !== 'ALL' && state.filtered.length > 0 && state.filtered.length < 2500) {
           const c = CITIES[Number(state.cityIdx)];
           gMap.setCenter({ lat: c.lat, lng: c.lng });
@@ -843,6 +935,11 @@
         gMap = new google.maps.Map(el.mapCanvas, {
           center: { lat: 37.65, lng: -122.15 },
           zoom: 10,
+          zoomControl: true,
+          zoomControlOptions: {
+            position: google.maps.ControlPosition.RIGHT_BOTTOM,
+          },
+          cameraControl: false,
           mapTypeControl: false,
           streetViewControl: false,
           fullscreenControl: true,
@@ -887,7 +984,6 @@
         };
         document.head.appendChild(s);
 
-        // Graceful timeout fallback if Google Maps fails silently (e.g., blocked referrer/CSP)
         if (gmapsTimeoutId) clearTimeout(gmapsTimeoutId);
         gmapsTimeoutId = setTimeout(() => {
           if (!state.mapReady && state.mode === 'LOADING') {
@@ -901,39 +997,59 @@
           el.modeBadge.className = 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-800 border border-blue-200';
           el.modeDot.className = 'w-2 h-2 rounded-full bg-blue-600';
           el.modeBadgeText.textContent = 'Google Maps';
-          el.switchMapEngineBtn.textContent = 'Use Fallback Map';
+          el.switchMapEngineTextDesktop.textContent = 'Use Fallback Map';
+          el.switchMapEngineTextMobile.textContent = 'Leaflet';
         } else if (state.mode === 'FALLBACK') {
           el.modeBadge.className = 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200';
           el.modeDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
           el.modeBadgeText.textContent = 'Leaflet Fallback';
-          el.switchMapEngineBtn.textContent = 'Use Google Maps';
+          el.switchMapEngineTextDesktop.textContent = 'Use Google Maps';
+          el.switchMapEngineTextMobile.textContent = 'GMaps';
         } else {
           el.modeBadge.className = 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200';
           el.modeDot.className = 'w-2 h-2 rounded-full bg-blue-500 animate-pulse';
           el.modeBadgeText.textContent = 'Loading Google Maps...';
-          el.switchMapEngineBtn.textContent = 'Use Fallback Map';
+          el.switchMapEngineTextDesktop.textContent = 'Use Fallback Map';
+          el.switchMapEngineTextMobile.textContent = 'Leaflet';
         }
       }
 
-      function setMobileTab(tab) {
+      function setMobileTab(tab, onLayoutReady) {
         state.mobileTab = tab;
         if (tab === 'list') {
           el.sidebarPanel.classList.remove('hidden');
           el.mapPanel.classList.add('hidden');
-          el.mobileTabList.className = 'px-2.5 py-1 rounded-md bg-white shadow-sm text-slate-900';
-          el.mobileTabMap.className = 'px-2.5 py-1 rounded-md text-slate-600';
+          el.mobileTabList.className = 'min-h-[36px] px-3 rounded-md bg-white shadow-sm text-slate-900 transition';
+          el.mobileTabMap.className = 'min-h-[36px] px-3 rounded-md text-slate-600 transition';
+          if (typeof onLayoutReady === 'function') requestAnimationFrame(onLayoutReady);
         } else {
           el.sidebarPanel.classList.add('hidden');
           el.mapPanel.classList.remove('hidden');
           el.mapPanel.classList.add('flex');
-          el.mobileTabMap.className = 'px-2.5 py-1 rounded-md bg-white shadow-sm text-slate-900';
-          el.mobileTabList.className = 'px-2.5 py-1 rounded-md text-slate-600';
-          if (state.mode === 'FALLBACK' && lMap) {
-            setTimeout(() => lMap.invalidateSize(), 60);
-          } else if (gMap && window.google && window.google.maps) {
-            google.maps.event.trigger(gMap, 'resize');
-          }
+          el.mobileTabMap.className = 'min-h-[36px] px-3 rounded-md bg-white shadow-sm text-slate-900 transition';
+          el.mobileTabList.className = 'min-h-[36px] px-3 rounded-md text-slate-600 transition';
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (state.mode === 'FALLBACK' && lMap) {
+              lMap.invalidateSize(true);
+            } else if (gMap && window.google && window.google.maps) {
+              google.maps.event.trigger(gMap, 'resize');
+            }
+            if (typeof onLayoutReady === 'function') onLayoutReady();
+          }));
         }
+      }
+
+      function resetAllFilters() {
+        state.groups = [{ id: nextGroupId++, op: 'ALL', progs: new Set() }];
+        state.groupJoinOp = 'AND';
+        state.cityIdx = 'ALL';
+        el.citySelect.value = 'ALL';
+        state.search = '';
+        el.searchInput.value = '';
+        el.clearSearchBtn.classList.add('hidden');
+        state.renderLimit = 60;
+        renderFilterGroups();
+        applyFilters();
       }
 
       // Event Listeners
@@ -955,6 +1071,13 @@
         state.cityIdx = el.citySelect.value;
         state.renderLimit = 60;
         applyFilters();
+      });
+
+      el.mobileOpenFiltersBtn.addEventListener('click', () => {
+        el.filterDrawer.classList.remove('hidden');
+      });
+      el.mobileCloseFiltersBtn.addEventListener('click', () => {
+        el.filterDrawer.classList.add('hidden');
       });
 
       el.joinAndBtn.addEventListener('click', () => {
@@ -980,21 +1103,18 @@
 
       el.sortSelect.addEventListener('change', () => {
         state.sortBy = el.sortSelect.value;
+        el.mobileSortSelect.value = state.sortBy;
         applyFilters();
       });
 
-      el.resetFiltersBtn.addEventListener('click', () => {
-        state.groups = [{ id: nextGroupId++, op: 'ALL', progs: new Set() }];
-        state.groupJoinOp = 'AND';
-        state.cityIdx = 'ALL';
-        el.citySelect.value = 'ALL';
-        state.search = '';
-        el.searchInput.value = '';
-        el.clearSearchBtn.classList.add('hidden');
-        state.renderLimit = 60;
-        renderFilterGroups();
+      el.mobileSortSelect.addEventListener('change', () => {
+        state.sortBy = el.mobileSortSelect.value;
+        el.sortSelect.value = state.sortBy;
         applyFilters();
       });
+
+      el.resetFiltersBtn.addEventListener('click', resetAllFilters);
+      el.mobileResetBtn.addEventListener('click', resetAllFilters);
 
       el.toggleProgramsExpandBtn.addEventListener('click', () => {
         state.programsExpanded = !state.programsExpanded;
