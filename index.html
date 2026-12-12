@@ -337,6 +337,8 @@
         inMapView: false,
         userLocation: null,
         locating: false,
+        hasOpenedMapView: false,
+        userInteractedWithMap: false,
         programsExpanded: true,
         mobileTab: 'list',
         mapReady: false,
@@ -952,6 +954,7 @@
               updateCounts();
             }
           });
+          lMap.on('dragstart', () => { state.userInteractedWithMap = true; });
           lMap.on('zoomend', () => {
             const shouldShow = (lMap.getZoom() || 0) >= LABEL_ZOOM_THRESHOLD;
             if (shouldShow !== lLabelsVisible) {
@@ -977,6 +980,11 @@
         updateModeUI();
         initFallbackMap();
         syncFallbackMarkers();
+        syncUserLocationMarker();
+        if (window.innerWidth >= 768 && state.userLocation && !state.hasOpenedMapView && !state.userInteractedWithMap && state.cityIdx === 'ALL') {
+          centerMapOnUserLocation(13);
+          state.hasOpenedMapView = true;
+        }
         renderList();
         updateCounts();
       }
@@ -1045,6 +1053,8 @@
       }
 
       function handleSelectRestaurant(r) {
+        state.userInteractedWithMap = true;
+        state.hasOpenedMapView = true;
         state.selectedId = r.id;
         renderList();
         if (window.innerWidth < 768) {
@@ -1220,9 +1230,40 @@
         }
       }
 
+      function centerMapOnUserLocation(zoomLevel = 13) {
+        if (!state.userLocation) return false;
+        const { lat, lng } = state.userLocation;
+        if (state.mode === 'GMAPS' && gMap) {
+          gMap.setCenter({ lat, lng });
+          gMap.setZoom(zoomLevel);
+          return true;
+        }
+        if (state.mode === 'FALLBACK' && lMap) {
+          lMap.setView([lat, lng], zoomLevel);
+          return true;
+        }
+        return false;
+      }
+
+      function fitFilteredToMap() {
+        if (state.filtered.length === 0 || state.filtered.length > 500) return;
+        if (state.mode === 'GMAPS' && gMap && window.google && window.google.maps) {
+          const b = new google.maps.LatLngBounds();
+          for (let i = 0; i < state.filtered.length; i++) {
+            b.extend({ lat: state.filtered[i].lat, lng: state.filtered[i].lng });
+          }
+          gMap.fitBounds(b);
+        } else if (state.mode === 'FALLBACK' && lMap) {
+          const pts = state.filtered.map(r => [r.lat, r.lng]);
+          lMap.fitBounds(pts, { padding: [24, 24], maxZoom: 14 });
+        }
+      }
+
       function locateUser(opts = {}) {
+        const isSilent = Boolean(opts.silent);
+        const isStartup = Boolean(opts.isStartup);
         if (!navigator.geolocation) {
-          showToast('Geolocation is not supported by your browser.');
+          if (!isSilent) showToast('Geolocation is not supported by your browser.');
           return;
         }
         if (state.locating) return;
@@ -1243,11 +1284,20 @@
             }
 
             syncUserLocationMarker();
-            if (state.mode === 'GMAPS' && gMap) {
-              gMap.panTo({ lat, lng });
-              gMap.setZoom(Math.max(gMap.getZoom(), 14));
-            } else if (state.mode === 'FALLBACK' && lMap) {
-              lMap.setView([lat, lng], Math.max(lMap.getZoom(), 14));
+
+            const isDesktop = window.innerWidth >= 768;
+            if (!isStartup) {
+              if (state.mode === 'GMAPS' && gMap) {
+                gMap.panTo({ lat, lng });
+                gMap.setZoom(Math.max(gMap.getZoom(), 14));
+              } else if (state.mode === 'FALLBACK' && lMap) {
+                lMap.setView([lat, lng], Math.max(lMap.getZoom(), 14));
+              }
+              state.hasOpenedMapView = true;
+            } else if ((isDesktop || state.mobileTab === 'map') && !state.hasOpenedMapView && !state.userInteractedWithMap && state.cityIdx === 'ALL') {
+              if (centerMapOnUserLocation(13)) {
+                state.hasOpenedMapView = true;
+              }
             }
 
             if (opts.switchSort !== false) {
@@ -1258,15 +1308,17 @@
             updateLocateBtnUI();
             state.renderLimit = 60;
             applyFilters();
-            showToast('Location found — sorted by nearest.');
+            if (!isSilent) showToast('Location found — sorted by nearest.');
           },
           (err) => {
             state.locating = false;
             updateLocateBtnUI();
-            if (err && err.code === 1) {
-              showToast('Location permission denied. Enable location access to sort by nearest.');
-            } else {
-              showToast('Could not determine your location. Please try again.');
+            if (!isSilent) {
+              if (err && err.code === 1) {
+                showToast('Location permission denied. Enable location access to sort by nearest.');
+              } else {
+                showToast('Could not determine your location. Please try again.');
+              }
             }
           },
           { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
@@ -1310,6 +1362,7 @@
             updateCounts();
           }
         });
+        gMap.addListener('dragstart', () => { state.userInteractedWithMap = true; });
         gMap.addListener('zoom_changed', () => {
           const shouldShow = (gMap.getZoom() || 0) >= LABEL_ZOOM_THRESHOLD;
           if (shouldShow !== gLabelsVisible) {
@@ -1325,6 +1378,11 @@
         el.fallbackNoticePill.classList.add('hidden');
         updateModeUI();
         syncGMarkersToFiltered();
+        syncUserLocationMarker();
+        if (window.innerWidth >= 768 && state.userLocation && !state.hasOpenedMapView && !state.userInteractedWithMap && state.cityIdx === 'ALL') {
+          centerMapOnUserLocation(13);
+          state.hasOpenedMapView = true;
+        }
         renderList();
         updateCounts();
       };
@@ -1406,7 +1464,18 @@
             } else if (gMap && window.google && window.google.maps) {
               google.maps.event.trigger(gMap, 'resize');
             }
-            if (typeof onLayoutReady === 'function') onLayoutReady();
+            syncUserLocationMarker();
+            if (typeof onLayoutReady === 'function') {
+              state.hasOpenedMapView = true;
+              onLayoutReady();
+            } else if (!state.hasOpenedMapView) {
+              state.hasOpenedMapView = true;
+              if (state.userLocation && state.cityIdx === 'ALL') {
+                centerMapOnUserLocation(13);
+              } else if (state.cityIdx === 'ALL') {
+                fitFilteredToMap();
+              }
+            }
           }));
         }
       }
@@ -1543,6 +1612,7 @@
       renderFilterGroups();
       applyFilters();
       loadGoogleMapsScript();
+      locateUser({ silent: true, isStartup: true, switchSort: true });
     })();
   </script>
 </body>
